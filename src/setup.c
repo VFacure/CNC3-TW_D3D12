@@ -18,8 +18,8 @@
 #include <wchar.h>
 #include "twd3d12.h"
 
-#define MANIFEST L"TWD3D12.install.txt"
-#define CHAINED_NAME L"TWD3D12.dll"
+#define MANIFEST TWD_PRODUCT_W L".install.txt"
+#define CHAINED_NAME TWD_PRODUCT_W L".dll"
 #define MAX_FILES 8
 
 typedef struct { char name[64]; uint32_t off, size; char sha[65]; } Entry;
@@ -38,12 +38,12 @@ static int has_marker(const WCHAR *p, const char *marker) {
     if (b && ReadFile(f, b, n, &got, NULL)) for (DWORD i = 0; i + ml <= got && !r; i++) r = !memcmp(b + i, marker, ml);
     free(b); CloseHandle(f); return r;
 }
-static int is_ours(const WCHAR *p) { return exists(p) && has_marker(p, "TWD3D12_Version"); }
-static int is_twengine(const WCHAR *p) { return exists(p) && has_marker(p, "TWEngine_Version"); }
+static int is_ours(const WCHAR *p) { return exists(p) && has_marker(p, TWD_PRODUCT "_Version"); }
+static int is_twengine(const WCHAR *p) { return exists(p) && has_marker(p, TWD_ENGINE "_Version"); }
 static int game_running(void) {
     HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); PROCESSENTRY32W pe; pe.dwSize = sizeof pe; int r = 0;
     if (s == INVALID_HANDLE_VALUE) return 0;
-    if (Process32FirstW(s, &pe)) do { if (!_wcsicmp(pe.szExeFile, L"cnc3game.dat")) r = 1; } while (!r && Process32NextW(s, &pe));
+    if (Process32FirstW(s, &pe)) do { if (!_wcsicmp(pe.szExeFile, TWD_EXE_NAME_W)) r = 1; } while (!r && Process32NextW(s, &pe));
     CloseHandle(s); return r;
 }
 static int ask(const char *q) {
@@ -80,22 +80,22 @@ static int try_dir(const WCHAR *in) {
     WCHAR base[MAX_PATH], p[MAX_PATH]; size_t n;
     swprintf(base, MAX_PATH, L"%ls", in); n = wcslen(base);
     while (n && (base[n - 1] == L'\\' || base[n - 1] == L'/')) base[--n] = 0;
-    const WCHAR *subs[] = { L"\\", L"\\RetailExe\\1.9\\" };
+    const WCHAR *subs[] = { L"\\", L"\\" TWD_EXE_SUBDIR_W L"\\" };
     for (unsigned i = 0; i < 2; i++) {
-        swprintf(p, MAX_PATH, L"%ls%lscnc3game.dat", base, subs[i]);
+        swprintf(p, MAX_PATH, L"%ls%ls" TWD_EXE_NAME_W, base, subs[i]);
         if (exists(p)) { swprintf(dir, MAX_PATH, L"%ls%ls", base, subs[i]); return 1; }
     }
     return 0;
 }
 static void find_game(const WCHAR *arg) {
-    if (arg) { if (!try_dir(arg)) die("cnc3game.dat not found in the given folder or its RetailExe\\1.9"); return; }
-    const WCHAR *keys[] = { L"SOFTWARE\\WOW6432Node\\Electronic Arts\\Electronic Arts\\Command and Conquer 3",
-                            L"SOFTWARE\\Electronic Arts\\Electronic Arts\\Command and Conquer 3" };
+    if (arg) { if (!try_dir(arg)) die(TWD_EXE_NAME " not found in the given folder or its " TWD_EXE_SUBDIR); return; }
+    const WCHAR *keys[] = { L"SOFTWARE\\WOW6432Node\\Electronic Arts\\Electronic Arts\\" TWD_REG_KEY_W,
+                            L"SOFTWARE\\Electronic Arts\\Electronic Arts\\" TWD_REG_KEY_W };
     for (unsigned i = 0; i < 2; i++) {
         WCHAR v[MAX_PATH]; DWORD sz = sizeof v;
         if (RegGetValueW(HKEY_LOCAL_MACHINE, keys[i], L"installpath", RRF_RT_REG_SZ, NULL, v, &sz) == ERROR_SUCCESS && try_dir(v)) return;
     }
-    die("Tiberium Wars was not found in the registry; pass --path \"<game folder>\"");
+    die(TWD_GAME_NAME " was not found in the registry; pass --path \"<game folder>\"");
 }
 
 /* Manifest: "installed <file> - <sha>" and "chain TWEngine.ini <previous Chain or -> -". */
@@ -116,8 +116,8 @@ static int read_manifest(void) {
 static void write_manifest(const char *canon) {
     WCHAR p[MAX_PATH], t[MAX_PATH]; path_of(p, MANIFEST); swprintf(t, MAX_PATH, L"%ls.tmp", p);
     FILE *f = _wfopen(t, L"w"); if (!f) die("cannot write the install manifest");
-    fprintf(f, "# TWD3D12 install manifest. Uninstall with TWD3D12Setup.exe uninstall. Do not edit.\n");
-    fprintf(f, "version %s - -\nexe cnc3game.dat - %s\n", TWD_VERSION, canon);
+    fprintf(f, "# " TWD_PRODUCT " install manifest. Uninstall with " TWD_PRODUCT "Setup.exe uninstall. Do not edit.\n");
+    fprintf(f, "version %s - -\nexe " TWD_EXE_NAME " - %s\n", TWD_VERSION, canon);
     for (unsigned i = 0; i < nrecs; i++) fprintf(f, "%s %s %s %s\n", recs[i].kind, recs[i].a, recs[i].b, recs[i].sha);
     fclose(f);
     if (!MoveFileExW(t, p, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) die("cannot write the install manifest");
@@ -134,10 +134,10 @@ static void write_file(const WCHAR *final, const Entry *e) {
     char got[65]; if (!file_sha(t, got) || strcmp(got, e->sha)) { DeleteFileW(t); die("written file does not verify"); }
     if (!MoveFileExW(t, final, MOVEFILE_WRITE_THROUGH)) { DeleteFileW(t); die("cannot place a file into the game folder"); }
 }
-static void ini_chain(WCHAR *out, DWORD cap) { WCHAR p[MAX_PATH]; path_of(p, L"TWEngine.ini"); GetPrivateProfileStringW(L"D3D9", L"Chain", L"", out, cap, p); }
+static void ini_chain(WCHAR *out, DWORD cap) { WCHAR p[MAX_PATH]; path_of(p, TWD_ENGINE_W L".ini"); GetPrivateProfileStringW(L"D3D9", L"Chain", L"", out, cap, p); }
 static void set_chain(const WCHAR *v) {
-    WCHAR p[MAX_PATH]; path_of(p, L"TWEngine.ini");
-    if (!WritePrivateProfileStringW(L"D3D9", L"Chain", v, p)) die("cannot set Chain= in TWEngine.ini");
+    WCHAR p[MAX_PATH]; path_of(p, TWD_ENGINE_W L".ini");
+    if (!WritePrivateProfileStringW(L"D3D9", L"Chain", v, p)) die("cannot set Chain= in " TWD_ENGINE ".ini");
     WritePrivateProfileStringW(NULL, NULL, NULL, p);
 }
 
@@ -148,75 +148,75 @@ static void where_is_layer(WCHAR *name_out) {
 }
 
 static int status(void) {
-    WCHAR exe[MAX_PATH]; char canon[65], file[65]; path_of(exe, L"cnc3game.dat");
+    WCHAR exe[MAX_PATH]; char canon[65], file[65]; path_of(exe, TWD_EXE_NAME_W);
     int kind = twe_identify_file(exe, canon, file, NULL);
-    printf("Game folder: %ls\ncnc3game.dat: sha256 %s\n  canonical (LAA cleared) %s -> %s\n", dir, file, canon,
-           kind == TWE_EXE_TW19 ? "supported (Tiberium Wars 1.9)" : "NOT supported");
+    printf("Game folder: %ls\n" TWD_EXE_NAME ": sha256 %s\n  canonical (LAA cleared) %s -> %s\n", dir, file, canon,
+           kind == TWD_EXE_GAME ? "supported (" TWD_GAME_TITLE ")" : "NOT supported");
     WCHAR where[MAX_PATH]; where_is_layer(where);
-    printf("TWD3D12: %s", read_manifest() ? "installed" : "not installed");
+    printf(TWD_PRODUCT ": %s", read_manifest() ? "installed" : "not installed");
     if (where[0]) printf(" (layer file: %ls)", where);
     printf("\n");
     WCHAR d[MAX_PATH]; path_of(d, L"d3d9.dll");
-    if (exists(d)) printf("d3d9.dll present: %s\n", is_ours(d) ? "TWD3D12" : is_twengine(d) ? "TWEngine" : "another Direct3D 9 wrapper");
+    if (exists(d)) printf("d3d9.dll present: %s\n", is_ours(d) ? TWD_PRODUCT : is_twengine(d) ? TWD_ENGINE : "another Direct3D 9 wrapper");
     return kind;
 }
 
 static void uninstall_impl(int verbose);
 
 static void install(void) {
-    if (game_running()) die("Tiberium Wars is running; close it first");
-    WCHAR exe[MAX_PATH]; char canon[65], file[65]; path_of(exe, L"cnc3game.dat");
-    if (twe_identify_file(exe, canon, file, NULL) != TWE_EXE_TW19)
-        die("this cnc3game.dat is not a supported version (TWD3D12 supports Tiberium Wars 1.9 with or without the 4 GB patch)");
+    if (game_running()) die(TWD_GAME_NAME " is running; close it first");
+    WCHAR exe[MAX_PATH]; char canon[65], file[65]; path_of(exe, TWD_EXE_NAME_W);
+    if (twe_identify_file(exe, canon, file, NULL) != TWD_EXE_GAME)
+        die("this " TWD_EXE_NAME " is not a supported version (" TWD_PRODUCT " supports " TWD_GAME_TITLE " with or without the 4 GB patch)");
     if (read_manifest()) {
-        printf("TWD3D12 is already installed; it will be removed and installed again.\n");
+        printf(TWD_PRODUCT " is already installed; it will be removed and installed again.\n");
         if (!dry) uninstall_impl(0);
     }
     nrecs = 0;
     WCHAR d3d9[MAX_PATH], ini[MAX_PATH], twini[MAX_PATH], target[MAX_PATH], chained[MAX_PATH];
-    path_of(d3d9, L"d3d9.dll"); path_of(ini, L"TWD3D12.ini"); path_of(twini, L"TWEngine.ini"); path_of(chained, CHAINED_NAME);
+    path_of(d3d9, L"d3d9.dll"); path_of(ini, TWD_PRODUCT_W L".ini"); path_of(twini, TWD_ENGINE_W L".ini"); path_of(chained, CHAINED_NAME);
     int behind_twengine = 0;
     WCHAR prev_chain[MAX_PATH] = L"";
     if (exists(d3d9)) {
-        if (is_ours(d3d9)) die("a TWD3D12 d3d9.dll is present without its install record; delete it manually first");
-        if (!is_twengine(d3d9)) die("another Direct3D 9 wrapper (d3d9.dll) is installed. Remove it first, or install TWEngine, which can chain it");
-        if (!exists(twini)) die("TWEngine's d3d9.dll is present but TWEngine.ini is missing; reinstall TWEngine first");
+        if (is_ours(d3d9)) die("a " TWD_PRODUCT " d3d9.dll is present without its install record; delete it manually first");
+        if (!is_twengine(d3d9)) die("another Direct3D 9 wrapper (d3d9.dll) is installed. Remove it first, or install " TWD_ENGINE ", which can chain it");
+        if (!exists(twini)) die(TWD_ENGINE "'s d3d9.dll is present but " TWD_ENGINE ".ini is missing; reinstall " TWD_ENGINE " first");
         ini_chain(prev_chain, MAX_PATH);
         if (prev_chain[0] && _wcsicmp(prev_chain, CHAINED_NAME))
-            die("TWEngine already chains another Direct3D 9 wrapper ([D3D9] Chain= in TWEngine.ini); remove it first");
+            die(TWD_ENGINE " already chains another Direct3D 9 wrapper ([D3D9] Chain= in " TWD_ENGINE ".ini); remove it first");
         behind_twengine = 1;
     }
-    if (exists(ini)) die("TWD3D12.ini already exists without an install record; delete or rename it first");
-    if (behind_twengine && exists(chained)) die("TWD3D12.dll already exists without an install record; delete it first");
+    if (exists(ini)) die(TWD_PRODUCT ".ini already exists without an install record; delete or rename it first");
+    if (behind_twengine && exists(chained)) die(TWD_PRODUCT ".dll already exists without an install record; delete it first");
     wcscpy(target, behind_twengine ? chained : d3d9);
-    printf("Plan:\n  add %ls (Direct3D 9 on Direct3D 12, Windows D3D9On12)\n  add TWD3D12.ini\n", behind_twengine ? CHAINED_NAME : L"d3d9.dll");
-    if (behind_twengine) printf("  set [D3D9] Chain=%ls in TWEngine.ini (TWEngine loads the layer)\n", CHAINED_NAME);
+    printf("Plan:\n  add %ls (Direct3D 9 on Direct3D 12, Windows D3D9On12)\n  add " TWD_PRODUCT ".ini\n", behind_twengine ? CHAINED_NAME : L"d3d9.dll");
+    if (behind_twengine) printf("  set [D3D9] Chain=%ls in " TWD_ENGINE ".ini (" TWD_ENGINE " loads the layer)\n", CHAINED_NAME);
     printf("  write %ls (the record used by uninstall)\n", MANIFEST);
     if (dry) { printf("Dry run: nothing changed.\n"); return; }
-    if (!ask("Install TWD3D12 now?")) { printf("Cancelled.\n"); return; }
+    if (!ask("Install " TWD_PRODUCT " now?")) { printf("Cancelled.\n"); return; }
     write_file(target, payload_file("d3d9.dll"));
-    rec("installed", behind_twengine ? "TWD3D12.dll" : "d3d9.dll", NULL, payload_file("d3d9.dll")->sha); write_manifest(canon);
-    write_file(ini, payload_file("TWD3D12.ini"));
-    rec("installed", "TWD3D12.ini", NULL, payload_file("TWD3D12.ini")->sha); write_manifest(canon);
+    rec("installed", behind_twengine ? TWD_PRODUCT ".dll" : "d3d9.dll", NULL, payload_file("d3d9.dll")->sha); write_manifest(canon);
+    write_file(ini, payload_file(TWD_PRODUCT ".ini"));
+    rec("installed", TWD_PRODUCT ".ini", NULL, payload_file(TWD_PRODUCT ".ini")->sha); write_manifest(canon);
     if (behind_twengine) {
         char pv[MAX_PATH]; WideCharToMultiByte(CP_UTF8, 0, prev_chain, -1, pv, sizeof pv, NULL, NULL);
-        rec("chain", "TWEngine.ini", pv, "-"); write_manifest(canon);
+        rec("chain", TWD_ENGINE ".ini", pv, "-"); write_manifest(canon);
         set_chain(CHAINED_NAME);
     }
-    printf("Installed%s. To undo: TWD3D12Setup.exe uninstall\n", behind_twengine ? " (loaded through TWEngine)" : "");
+    printf("Installed%s. To undo: " TWD_PRODUCT "Setup.exe uninstall\n", behind_twengine ? " (loaded through " TWD_ENGINE ")" : "");
 }
 
 static void uninstall_impl(int verbose) {
-    if (!read_manifest()) { if (verbose) printf("TWD3D12 is not installed (no %ls).\n", MANIFEST); return; }
+    if (!read_manifest()) { if (verbose) printf(TWD_PRODUCT " is not installed (no %ls).\n", MANIFEST); return; }
     WCHAR where[MAX_PATH]; where_is_layer(where);
     if (!_wcsicmp(where, L"d3d9_chained.dll"))
-        die("TWEngine was installed after TWD3D12 and now loads it as d3d9_chained.dll.\n"
-            "Uninstall TWEngine first (TWEngineSetup.exe uninstall puts the layer back as d3d9.dll), then run this again");
-    if (dry) { printf("Dry run: would remove the layer (%ls) and TWD3D12.ini.\n", where[0] ? where : L"not found"); return; }
-    if (verbose && !ask("Uninstall TWD3D12 now?")) { printf("Cancelled.\n"); exit(0); }
+        die(TWD_ENGINE " was installed after " TWD_PRODUCT " and now loads it as d3d9_chained.dll.\n"
+            "Uninstall " TWD_ENGINE " first (" TWD_ENGINE "Setup.exe uninstall puts the layer back as d3d9.dll), then run this again");
+    if (dry) { printf("Dry run: would remove the layer (%ls) and " TWD_PRODUCT ".ini.\n", where[0] ? where : L"not found"); return; }
+    if (verbose && !ask("Uninstall " TWD_PRODUCT " now?")) { printf("Cancelled.\n"); exit(0); }
     WCHAR p[MAX_PATH];
     for (unsigned i = 0; i < nrecs; i++) if (!strcmp(recs[i].kind, "chain")) {
-        WCHAR tw[MAX_PATH], cur[MAX_PATH]; path_of(tw, L"TWEngine.ini");
+        WCHAR tw[MAX_PATH], cur[MAX_PATH]; path_of(tw, TWD_ENGINE_W L".ini");
         if (exists(tw)) {
             ini_chain(cur, MAX_PATH);
             if (!_wcsicmp(cur, CHAINED_NAME)) {
@@ -226,8 +226,8 @@ static void uninstall_impl(int verbose) {
         }
     }
     if (where[0]) { path_of(p, where); if (!DeleteFileW(p)) die("cannot delete the layer (is the game running?)"); }
-    path_of(p, L"TWD3D12.ini"); DeleteFileW(p);
-    path_of(p, L"TWD3D12.log"); DeleteFileW(p);
+    path_of(p, TWD_PRODUCT_W L".ini"); DeleteFileW(p);
+    path_of(p, TWD_PRODUCT_W L".log"); DeleteFileW(p);
     path_of(p, MANIFEST); DeleteFileW(p);
     if (verbose) printf("Uninstalled%s.\n", where[0] ? "" : " (the layer file was already gone)");
 }
@@ -241,7 +241,7 @@ int wmain(int argc, WCHAR **argv) {
         else if (!cmd) cmd = argv[i];
         else { printf("Unknown argument.\n"); return 2; }
     }
-    printf("TWD3D12 %s setup\n", TWD_VERSION);
+    printf(TWD_PRODUCT " %s setup\n", TWD_VERSION);
     load_payload();
     find_game(path);
     if (!cmd) {
@@ -250,8 +250,8 @@ int wmain(int argc, WCHAR **argv) {
         char b[16]; if (!fgets(b, sizeof b, stdin)) return 0;
         cmd = (b[0] == 'i' || b[0] == 'I') ? L"install" : (b[0] == 'u' || b[0] == 'U') ? L"uninstall" : L"quit";
     }
-    if (!wcscmp(cmd, L"status")) { int k = status(); return k == TWE_EXE_TW19 ? 0 : 1; }
+    if (!wcscmp(cmd, L"status")) { int k = status(); return k == TWD_EXE_GAME ? 0 : 1; }
     if (!wcscmp(cmd, L"install")) { install(); return 0; }
-    if (!wcscmp(cmd, L"uninstall")) { if (game_running()) die("Tiberium Wars is running; close it first"); uninstall_impl(1); return 0; }
+    if (!wcscmp(cmd, L"uninstall")) { if (game_running()) die(TWD_GAME_NAME " is running; close it first"); uninstall_impl(1); return 0; }
     return 0;
 }

@@ -39,10 +39,10 @@ static void logline(const char *fmt, ...) {
 static BOOL CALLBACK load(PINIT_ONCE o, PVOID p, PVOID *c) {
     (void)o; (void)p; (void)c;
     if (GetPrivateProfileIntW(L"General", L"Log", 1, ini)) {
-        WCHAR lp[MAX_PATH]; swprintf(lp, MAX_PATH, L"%lsTWD3D12.log", dir_);
+        WCHAR lp[MAX_PATH]; swprintf(lp, MAX_PATH, L"%ls" TWD_PRODUCT_W L".log", dir_);
         logf_ = CreateFileW(lp, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     }
-    logline("TWD3D12 %s loaded", TWD_VERSION);
+    logline(TWD_PRODUCT " %s loaded", TWD_VERSION);
     WCHAR path[MAX_PATH]; UINT n = GetSystemDirectoryW(path, MAX_PATH);
     if (!n || n >= MAX_PATH - 10) return FALSE;
     lstrcatW(path, L"\\d3d9.dll");
@@ -120,10 +120,10 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r) {
         DWORD n = GetModuleFileNameW(h, dir_, MAX_PATH);
         if (!n || n >= MAX_PATH) dir_[0] = 0;
         else { WCHAR *s = dir_ + n; while (s > dir_ && s[-1] != L'\\' && s[-1] != L'/') s--; *s = 0; }
-        swprintf(ini, MAX_PATH, L"%lsTWD3D12.ini", dir_);
+        swprintf(ini, MAX_PATH, L"%ls" TWD_PRODUCT_W L".ini", dir_);
     }
     return TRUE;
 }
 
 /* Marker export: the installers recognise this DLL by this name, whatever the file is called. */
-const char *WINAPI TWD3D12_Version(void) { return "TWD3D12 " TWD_VERSION; }
+const char *WINAPI TWD3D12_Version(void) { return TWD_PRODUCT " " TWD_VERSION; }

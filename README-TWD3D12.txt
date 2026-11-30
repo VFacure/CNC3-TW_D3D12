@@ -1,4 +1,4 @@
-TWD3D12 1.0.0 - Direct3D 12 renderer path for Command & Conquer 3: Tiberium Wars 1.9
+TWD3D12 0.1.0 - Direct3D 12 renderer path for Command & Conquer 3: Tiberium Wars 1.9
 ==================================================================================
 
 WHAT IT DOES
@@ -8,7 +8,7 @@ third-party is included: it is a small d3d9.dll that asks Windows for the Direct
 
 It does not change the game executable, the game data, saves, replays or the simulation. The
 floating-point settings the game relies on are the same as with plain Direct3D 9 (tested).
-Whether it is faster on your PC depends on the machine and the graphics driver. On some
+Whether it is faster on your PC is not known yet: that is what the test is for. On some
 machines Direct3D 12 is faster at many small draw calls; on others it is slower.
 
 REQUIREMENTS
@@ -33,6 +33,6 @@ Close the game. TWD3D12Setup.exe uninstall. It removes its files and restores TW
 If you installed TWEngine after this package, uninstall TWEngine first (the setup tells you).
 
 KNOWN LIMITS
-- Report crashes, missing effects, wrong colours, or
+- Not yet tested in the game itself. Report crashes, missing effects, wrong colours, or
   problems with the minimap rotator or the zoom mod.
 - If D3D9On12 is not available, the game silently uses plain Direct3D 9 (see the log).

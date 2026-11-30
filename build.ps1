@@ -1,13 +1,18 @@
 <#
 .SYNOPSIS
     Builds TWD3D12 (build\d3d9.dll), its tests and the installer build\TWD3D12Setup.exe with Zig 0.13.0.
+    -Game KW -ProjectRoot <..\CNC3-KW_D3D12>: the Kane's Wrath edition KWD3D12 from the same source
+    (-DTWD_GAME_KW); outputs go to that project. -Release also publishes dist\<product>-<version>
+    (immutable once it exists); without it the package goes to dist-dev\ only.
     Reproducible: PE and debug-directory timestamps are zeroed; two builds are byte-identical.
 .PARAMETER ZigPath
     zig.exe. Defaults to ZIG_EXE, then the copy vendored by the sibling Minimap_Rotator project, then PATH.
 #>
-param([string]$ZigPath)
+param([string]$ZigPath, [switch]$Release, [ValidateSet('TW', 'KW')][string]$Game = 'TW', [string]$ProjectRoot)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+$proj = if ($ProjectRoot) { (Resolve-Path -LiteralPath $ProjectRoot).Path } else { $root }
+$prod = if ($Game -eq 'KW') { 'KWD3D12' } else { 'TWD3D12' }
 if (-not $ZigPath) { $ZigPath = $env:ZIG_EXE }
 if (-not $ZigPath) {
     $vendored = Join-Path $root '..\Minimap_Rotator\tools\compiler\zig-windows-x86_64-0.13.0\zig.exe'
@@ -17,9 +22,15 @@ if (-not $ZigPath) { $c = Get-Command zig -ErrorAction SilentlyContinue; if ($c)
 if (-not $ZigPath -or -not (Test-Path -LiteralPath $ZigPath)) { throw 'Zig 0.13.0 not found: pass -ZigPath or set ZIG_EXE.' }
 if ((& $ZigPath version) -ne '0.13.0') { throw 'Zig 0.13.0 is required.' }
 
-$build = Join-Path $root 'build'
+$build = Join-Path $proj 'build'
 New-Item -ItemType Directory -Force -Path $build | Out-Null
 $flags = @('-target', 'x86-windows-gnu', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-I', (Join-Path $root 'src'))
+if ($Game -eq 'KW') { $flags += '-DTWD_GAME_KW' }
+$def = Join-Path $root 'src\d3d9.def'
+if ($Game -eq 'KW') {
+    $def = Join-Path $build 'd3d9_kw.def'
+    (Get-Content -Raw (Join-Path $root 'src\d3d9.def')).Replace('TWD3D12_Version=', 'KWD3D12_Version=') | Set-Content -NoNewline -Encoding ascii $def
+}
 
 function Clear-PeTimestamps([string]$Path) {
     $b = [IO.File]::ReadAllBytes($Path)
@@ -49,8 +60,8 @@ function Clear-PeTimestamps([string]$Path) {
 }
 
 $dll = Join-Path $build 'd3d9.dll'
-& $ZigPath cc @flags -shared (Join-Path $root 'src\proxy.c') (Join-Path $root 'src\d3d9.def') -o $dll
-if ($LASTEXITCODE -ne 0) { throw 'TWD3D12 build failed.' }
+& $ZigPath cc @flags -shared (Join-Path $root 'src\proxy.c') $def -o $dll
+if ($LASTEXITCODE -ne 0) { throw "$prod build failed." }
 Clear-PeTimestamps $dll
 
 & $ZigPath cc @flags (Join-Path $root 'tests\test_proxy.c') -luser32 -o (Join-Path $build 'test_proxy.exe')
@@ -64,7 +75,7 @@ $stub = Join-Path $build 'setup_stub.exe'
 & $ZigPath cc @flags -municode (Join-Path $root 'src\setup.c') (Join-Path $root 'src\identity.c') -ladvapi32 -o $stub
 if ($LASTEXITCODE -ne 0) { throw 'Setup build failed.' }
 Clear-PeTimestamps $stub
-$files = @(@{ Name = 'd3d9.dll'; Path = $dll }, @{ Name = 'TWD3D12.ini'; Path = (Join-Path $root 'kits\TWD3D12.ini') })
+$files = @(@{ Name = 'd3d9.dll'; Path = $dll }, @{ Name = "$prod.ini"; Path = (Join-Path $proj "kits\$prod.ini") })
 $ms = New-Object IO.MemoryStream
 $stubBytes = [IO.File]::ReadAllBytes($stub); $ms.Write($stubBytes, 0, $stubBytes.Length)
 $table = New-Object IO.MemoryStream
@@ -79,17 +90,27 @@ foreach ($f in $files) {
 $tableOff = [uint32]$ms.Length; $tb = $table.ToArray(); $ms.Write($tb, 0, $tb.Length)
 $ms.Write([BitConverter]::GetBytes([uint32]$files.Count), 0, 4); $ms.Write([BitConverter]::GetBytes($tableOff), 0, 4)
 $magic = [Text.Encoding]::ASCII.GetBytes('TWDPAYL1'); $ms.Write($magic, 0, 8)
-[IO.File]::WriteAllBytes((Join-Path $build 'TWD3D12Setup.exe'), $ms.ToArray())
+[IO.File]::WriteAllBytes((Join-Path $build "${prod}Setup.exe"), $ms.ToArray())
 
-# Player package: dist\TWD3D12-<version>\ with the installer, readme and checksums.
-$ver = (Select-String -Path (Join-Path $root 'src\twd3d12.h') -Pattern 'TWD_VERSION "([^"]+)"').Matches[0].Groups[1].Value
-$pkg = Join-Path $root "dist\TWD3D12-$ver"
+# Player package: dist-dev\<product>-<version>\ with the installer, readme and checksums; with -Release also
+# dist\<product>-<version>, immutable once it exists.
+$ver = (Select-String -Path (Join-Path $root 'src\twd3d12.h') -Pattern "TWD_${Game}_VERSION ""([^""]+)""").Matches[0].Groups[1].Value
+$pkg = Join-Path $proj "dist-dev\$prod-$ver"
+if (Test-Path $pkg) { Remove-Item -Recurse -Force $pkg }
 New-Item -ItemType Directory -Force -Path $pkg | Out-Null
-Copy-Item -Force (Join-Path $build 'TWD3D12Setup.exe') $pkg
-Copy-Item -Force (Join-Path $root 'README-TWD3D12.txt') $pkg
+Copy-Item -Force (Join-Path $build "${prod}Setup.exe") $pkg
+Copy-Item -Force (Join-Path $proj "README-$prod.txt") $pkg
 Get-ChildItem $pkg -File | Where-Object Name -ne 'SHA256SUMS.txt' | ForEach-Object {
     "{0}  {1}" -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant(), $_.Name } |
     Set-Content -Encoding ascii (Join-Path $pkg 'SHA256SUMS.txt')
-foreach ($f in @($dll, (Join-Path $build 'TWD3D12Setup.exe'))) {
+foreach ($f in @($dll, (Join-Path $build "${prod}Setup.exe"))) {
     "{0}  {1}" -f (Split-Path -Leaf $f), (Get-FileHash -Algorithm SHA256 $f).Hash.ToLowerInvariant()
+}
+if ($Release) {
+    $rel = Join-Path $proj "dist\$prod-$ver"
+    if (Test-Path $rel) {
+        if ((Get-Content -Raw (Join-Path $rel 'SHA256SUMS.txt')) -ne (Get-Content -Raw (Join-Path $pkg 'SHA256SUMS.txt'))) {
+            throw "dist\$prod-$ver exists and differs from this build: a released version is immutable; bump TWD_${Game}_VERSION." }
+        "dist\$prod-$ver unchanged (identical rebuild)"
+    } else { New-Item -ItemType Directory -Force -Path (Split-Path $rel) | Out-Null; Copy-Item -Recurse $pkg $rel; "published dist\$prod-$ver" }
 }

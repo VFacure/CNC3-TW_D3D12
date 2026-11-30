@@ -11,8 +11,9 @@ TweAddrs twe_addr;
 
 typedef struct { const char *sha; int kind; TweAddrs addr; } Known;
 static const Known known[] = {
-    /* TW 1.9, DRM-free 2012 build (8,356,352 bytes). Addresses: docs/ENGINE_MAP.md */
-    { "fb0cb9bbe40ad429743ddabe614150514fffa9ddbde1e091a7760e9ab8c21958", TWE_EXE_TW19, { 0xC0CA7C, 0x38 } },
+    /* The build's game (twd3d12.h): TW 1.9 or KW 1.2, DRM-free 2012 builds. The installer only needs the
+       hash; the addresses mirror TWEngine's identity table. */
+    { TWD_EXE_SHA, TWD_EXE_GAME, TWD_EXE_ADDRS },
 };
 
 /* ---- SHA-256 (FIPS 180-4) ---- */
