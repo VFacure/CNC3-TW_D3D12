@@ -7,7 +7,7 @@
 
 /* Product versions (build.ps1 reads them from here). */
 #define TWD_TW_VERSION "1.0.1"
-#define TWD_KW_VERSION "1.0.0"
+#define TWD_KW_VERSION "1.0.1"
 
 #ifdef TWD_GAME_KW
 #  define TWD_VERSION      TWD_KW_VERSION
