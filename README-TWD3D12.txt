@@ -1,4 +1,4 @@
-TWD3D12 0.1.0 - Direct3D 12 renderer path for Command & Conquer 3: Tiberium Wars 1.9
+TWD3D12 1.0.1 - Direct3D 12 renderer path for Command & Conquer 3: Tiberium Wars
 ==================================================================================
 
 WHAT IT DOES
@@ -12,13 +12,16 @@ Whether it is faster on your PC is not known yet: that is what the test is for. 
 machines Direct3D 12 is faster at many small draw calls; on others it is slower.
 
 REQUIREMENTS
-- Tiberium Wars 1.9 (the installer checks the exact executable and refuses anything else;
-  the 4 GB / Large Address Aware patched copy is accepted).
+- Tiberium Wars 1.9 or the 2025 update (1.10), from any store, with or without the 4 GB /
+  Large Address Aware patch. The layer uses no engine address, so any build of the game works;
+  the installer only says whether your exact build is one already tested.
 - Windows 10 or 11 with a Direct3D 12 graphics driver.
 
 INSTALL
 Close the game. Run TWD3D12Setup.exe and press I (or: TWD3D12Setup.exe install).
-It finds the game through the registry; otherwise pass --path "<game folder>".
+It finds the game through the registry and installs into RetailExe\1.9 (the engine mods use);
+otherwise pass --path "<game folder>". For the base game on the 2025 update, pass
+--path "<game folder>\RetailExe\1.10".
 - If no d3d9.dll is in the game's RetailExe\1.9 folder, it installs as d3d9.dll.
 - If TWEngine (the engine-improvements package) is installed, it installs as TWD3D12.dll
   and TWEngine loads it. You can install the two packages in either order.

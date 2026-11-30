@@ -18,3 +18,5 @@ supervisor/*.lock
 __pycache__/
 *.pyc
 dist-dev/
+# Release assets staged for publishing (binaries: never committed).
+release/

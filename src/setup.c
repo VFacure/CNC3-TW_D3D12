@@ -1,4 +1,7 @@
-/* TWD3D12Setup: hash-gated installer and uninstaller for the TWD3D12 layer (Tiberium Wars 1.9).
+/* TWD3D12Setup: installer and uninstaller for the TWD3D12 layer. The layer uses no engine address, so
+   any build of the game is accepted (Tiberium Wars 1.9, the 2025 update 1.10, the 4 GB patch, any store):
+   the executable's hash only says whether that exact build was tested. Only a file that is not a
+   32-bit Windows executable is refused.
    It never modifies the game executable and never overwrites a file it did not create:
      - no d3d9.dll in the game folder: the layer is installed as d3d9.dll;
      - TWEngine's d3d9.dll present: the layer is installed as TWD3D12.dll and TWEngine.ini gets
@@ -147,18 +150,31 @@ static void where_is_layer(WCHAR *name_out) {
     for (unsigned i = 0; i < 3; i++) { WCHAR p[MAX_PATH]; path_of(p, cands[i]); if (is_ours(p)) { wcscpy(name_out, cands[i]); return; } }
 }
 
+/* A 32-bit Windows executable (MZ, PE, i386, not a DLL): the only requirement on the game file. */
+static int is_x86_exe(const WCHAR *p) {
+    HANDLE f = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    uint8_t b[4096]; DWORD got = 0; int ok = ReadFile(f, b, sizeof b, &got, NULL); CloseHandle(f);
+    if (!ok || got < 0x40 || b[0] != 'M' || b[1] != 'Z') return 0;
+    uint32_t pe = *(uint32_t *)(b + 0x3c);
+    if (pe > got - 24 || *(uint32_t *)(b + pe) != IMAGE_NT_SIGNATURE) return 0;
+    uint16_t machine = *(uint16_t *)(b + pe + 4), flags = *(uint16_t *)(b + pe + 22);
+    return machine == IMAGE_FILE_MACHINE_I386 && !(flags & IMAGE_FILE_DLL);
+}
+
 static int status(void) {
     WCHAR exe[MAX_PATH]; char canon[65], file[65]; path_of(exe, TWD_EXE_NAME_W);
-    int kind = twe_identify_file(exe, canon, file, NULL);
+    int kind = twe_identify_file(exe, canon, file, NULL), usable = is_x86_exe(exe);
     printf("Game folder: %ls\n" TWD_EXE_NAME ": sha256 %s\n  canonical (LAA cleared) %s -> %s\n", dir, file, canon,
-           kind == TWD_EXE_GAME ? "supported (" TWD_GAME_TITLE ")" : "NOT supported");
+           !usable ? "NOT a 32-bit Windows executable" :
+           kind == TWD_EXE_GAME ? "tested build (" TWD_GAME_TITLE ")" : "a build not tested yet (the layer works with any build)");
     WCHAR where[MAX_PATH]; where_is_layer(where);
     printf(TWD_PRODUCT ": %s", read_manifest() ? "installed" : "not installed");
     if (where[0]) printf(" (layer file: %ls)", where);
     printf("\n");
     WCHAR d[MAX_PATH]; path_of(d, L"d3d9.dll");
     if (exists(d)) printf("d3d9.dll present: %s\n", is_ours(d) ? TWD_PRODUCT : is_twengine(d) ? TWD_ENGINE : "another Direct3D 9 wrapper");
-    return kind;
+    return usable;
 }
 
 static void uninstall_impl(int verbose);
@@ -166,8 +182,10 @@ static void uninstall_impl(int verbose);
 static void install(void) {
     if (game_running()) die(TWD_GAME_NAME " is running; close it first");
     WCHAR exe[MAX_PATH]; char canon[65], file[65]; path_of(exe, TWD_EXE_NAME_W);
+    if (!is_x86_exe(exe)) die("this " TWD_EXE_NAME " is not a 32-bit Windows executable");
     if (twe_identify_file(exe, canon, file, NULL) != TWD_EXE_GAME)
-        die("this " TWD_EXE_NAME " is not a supported version (" TWD_PRODUCT " supports " TWD_GAME_TITLE " with or without the 4 GB patch)");
+        printf("Note: this " TWD_EXE_NAME " is not one of the builds tested so far (" TWD_GAME_TITLE "). " TWD_PRODUCT
+               " uses no engine address, so it is installed anyway.\n");
     if (read_manifest()) {
         printf(TWD_PRODUCT " is already installed; it will be removed and installed again.\n");
         if (!dry) uninstall_impl(0);
@@ -250,7 +268,7 @@ int wmain(int argc, WCHAR **argv) {
         char b[16]; if (!fgets(b, sizeof b, stdin)) return 0;
         cmd = (b[0] == 'i' || b[0] == 'I') ? L"install" : (b[0] == 'u' || b[0] == 'U') ? L"uninstall" : L"quit";
     }
-    if (!wcscmp(cmd, L"status")) { int k = status(); return k == TWD_EXE_GAME ? 0 : 1; }
+    if (!wcscmp(cmd, L"status")) return status() ? 0 : 1;
     if (!wcscmp(cmd, L"install")) { install(); return 0; }
     if (!wcscmp(cmd, L"uninstall")) { if (game_running()) die(TWD_GAME_NAME " is running; close it first"); uninstall_impl(1); return 0; }
     return 0;

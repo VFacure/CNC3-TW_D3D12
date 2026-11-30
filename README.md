@@ -35,8 +35,11 @@ uninstall TWEngine first (the setup tells you).
 
 ## Compatibility
 
-- **Tiberium Wars 1.9**, including the 4 GB (Large Address Aware) patched game. The installer checks the exact game
-  executable.
+- **Tiberium Wars 1.9** (retail, The First Decade, Origin, Steam) and the **2025 update, 1.10** (Steam, EA app),
+  including the 4 GB (Large Address Aware) patched game. The layer uses no engine address, so no exact game file is
+  required: the installer only notes whether your build is one already tested.
+- The setup installs into `RetailExe\1.9` (the engine mods use). For the base game on the 2025 update, run
+  `TWD3D12Setup.exe install --path "<game folder>\RetailExe\1.10"`.
 - **Windows 10 or 11** with a Direct3D 12 graphics driver. If D3D9On12 isn't available, the game quietly uses plain
   Direct3D 9.
 - Playing **Kane's Wrath**? Get [KWD3D12](https://github.com/VFacure/CNC3-KW_D3D12).

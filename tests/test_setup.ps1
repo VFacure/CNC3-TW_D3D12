@@ -4,7 +4,7 @@
   Each scenario snapshots every file (name + SHA-256) and requires the exact snapshot after the
   uninstalls. Needs the engine image in the engine project's sandbox (-Game TW: cnc3game.dat, KW: cnc3ep1.dat).
 #>
-param([ValidateSet('TW', 'KW')][string]$Game = 'TW', [string]$ProjectRoot)
+param([ValidateSet('TW', 'KW')][string]$Game = 'TW', [string]$ProjectRoot, [string]$EngineImage)
 $ErrorActionPreference = 'Stop'
 if (-not $ProjectRoot) { $ProjectRoot = Split-Path -Parent $PSScriptRoot }
 $root = $ProjectRoot
@@ -13,6 +13,7 @@ else { $prod = 'TWD3D12'; $eng = 'TWEngine'; $engProj = 'CNC3-TW_Engine_Improvem
 $setup = Join-Path $root "build\${prod}Setup.exe"
 $twe = Join-Path $root "..\$engProj\build\${eng}Setup.exe"
 $engine = Join-Path $root "..\$engProj\sandbox\exe\$exe"
+if ($EngineImage) { $engine = $EngineImage }   # any build of the game file, e.g. <game>\RetailExe\1.10\cnc3game.dat
 if (-not (Test-Path $engine)) { Write-Host "SKIP no engine image ($engine)"; exit 0 }
 $run = Join-Path $root 'build\setup_run'
 $script:fail = 0
@@ -43,10 +44,15 @@ $r = D @('install', '--path', $g, '--yes'); Check ($r.Code -eq 0 -and $r.Out -ma
 $r = D @('uninstall', '--path', $g, '--yes'); Check ($r.Code -eq 0) 'alone: uninstall exit 0'
 Check (Same $before (Snapshot $g)) 'alone: folder identical after uninstall'
 
-# 2. Refusals: unsupported exe, a foreign d3d9.dll; nothing changed.
-$g = NewGame 'unsupported' { param($d) $b = [IO.File]::ReadAllBytes("$d\$exe"); $b[0x2000] = $b[0x2000] -bxor 1; [IO.File]::WriteAllBytes("$d\$exe", $b) }
+# 2. Any build installs (a byte changed: an untested build); a file that is not an executable is refused.
+$g = NewGame 'untested' { param($d) $b = [IO.File]::ReadAllBytes("$d\$exe"); $b[0x2000] = $b[0x2000] -bxor 1; [IO.File]::WriteAllBytes("$d\$exe", $b) }
 $before = Snapshot $g; $r = D @('install', '--path', $g, '--yes')
-Check ($r.Code -ne 0 -and $r.Out -match 'not a supported version' -and (Same $before (Snapshot $g))) 'unsupported exe: refused, nothing changed'
+Check ($r.Code -eq 0 -and $r.Out -match 'not one of the builds tested' -and (Marker "$g\$sub\d3d9.dll" "${prod}_Version")) 'untested build: installed, with a note'
+$r = D @('status', '--path', $g); Check ($r.Code -eq 0 -and $r.Out -match 'not tested yet') 'untested build: status exit 0'
+$r = D @('uninstall', '--path', $g, '--yes'); Check ($r.Code -eq 0 -and (Same $before (Snapshot $g))) 'untested build: uninstall restores the folder'
+$g = NewGame 'notexe' { param($d) [IO.File]::WriteAllBytes("$d\$exe", [Text.Encoding]::ASCII.GetBytes('not an executable')) }
+$before = Snapshot $g; $r = D @('install', '--path', $g, '--yes')
+Check ($r.Code -ne 0 -and $r.Out -match 'not a 32-bit Windows executable' -and (Same $before (Snapshot $g))) 'not an executable: refused, nothing changed'
 $g = NewGame 'foreign' { param($d) [IO.File]::WriteAllBytes("$d\d3d9.dll", [Text.Encoding]::ASCII.GetBytes('MZ fake wrapper')) }
 $before = Snapshot $g; $r = D @('install', '--path', $g, '--yes')
 Check ($r.Code -ne 0 -and $r.Out -match 'another Direct3D 9 wrapper' -and (Same $before (Snapshot $g))) 'foreign d3d9.dll: refused, nothing changed'
