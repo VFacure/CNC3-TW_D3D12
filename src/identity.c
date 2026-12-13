@@ -14,6 +14,8 @@ static const Known known[] = {
     /* The build's game (twd3d12.h): TW 1.9 or KW 1.2, DRM-free 2012 builds. The installer only needs the
        hash; the addresses mirror TWEngine's identity table. */
     { TWD_EXE_SHA, TWD_EXE_GAME, TWD_EXE_ADDRS },
+    /* The 2025 update of the same game (TW 1.10 / KW 1.3): tested with the layer, no engine address used. */
+    { TWD_EXE_SHA2, TWD_EXE_UPDATE2025, { 0, 0 } },
 };
 
 /* ---- SHA-256 (FIPS 180-4) ---- */

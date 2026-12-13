@@ -8,8 +8,8 @@ param([ValidateSet('TW', 'KW')][string]$Game = 'TW', [string]$ProjectRoot, [stri
 $ErrorActionPreference = 'Stop'
 if (-not $ProjectRoot) { $ProjectRoot = Split-Path -Parent $PSScriptRoot }
 $root = $ProjectRoot
-if ($Game -eq 'KW') { $prod = 'KWD3D12'; $eng = 'KWEngine'; $engProj = 'CNC3-KW_Engine_Improvements'; $exe = 'cnc3ep1.dat'; $sub = 'RetailExe\1.2' }
-else { $prod = 'TWD3D12'; $eng = 'TWEngine'; $engProj = 'CNC3-TW_Engine_Improvements'; $exe = 'cnc3game.dat'; $sub = 'RetailExe\1.9' }
+if ($Game -eq 'KW') { $prod = 'KWD3D12'; $eng = 'KWEngine'; $engProj = 'CNC3-KW_Engine_Improvements'; $exe = 'cnc3ep1.dat'; $sub = 'RetailExe\1.2'; $sub2 = 'RetailExe\1.3' }
+else { $prod = 'TWD3D12'; $eng = 'TWEngine'; $engProj = 'CNC3-TW_Engine_Improvements'; $exe = 'cnc3game.dat'; $sub = 'RetailExe\1.9'; $sub2 = 'RetailExe\1.10' }
 $setup = Join-Path $root "build\${prod}Setup.exe"
 $twe = Join-Path $root "..\$engProj\build\${eng}Setup.exe"
 $engine = Join-Path $root "..\$engProj\sandbox\exe\$exe"
@@ -61,6 +61,17 @@ Check ($r.Code -eq 0 -and (Same $before (Snapshot $g))) 'dry run: nothing change
 $g = NewGame 'laa' { param($d) $b = [IO.File]::ReadAllBytes("$d\$exe"); $pe = [BitConverter]::ToInt32($b, 0x3c); $b[$pe + 22] = $b[$pe + 22] -bor 0x20; [IO.File]::WriteAllBytes("$d\$exe", $b) }
 $before = Snapshot $g; $r = D @('install', '--path', $g, '--yes'); $r2 = D @('uninstall', '--path', $g, '--yes')
 Check ($r.Code -eq 0 -and $r2.Code -eq 0 -and (Same $before (Snapshot $g))) 'LAA exe: accepted, folder identical after uninstall'
+
+# 2b. Both build folders (classic and the 2025 update): the game folder covers both, one record each; a
+#     RetailExe\<build> folder given alone covers only itself.
+$g = NewGame 'two_builds' { param($d) $u = Join-Path (Split-Path (Split-Path $d)) $sub2; New-Item -ItemType Directory -Force $u | Out-Null; Copy-Item "$d\$exe" "$u\$exe" }
+$before = Snapshot $g; $r = D @('install', '--path', $g, '--yes')
+Check ($r.Code -eq 0 -and (Marker "$g\$sub\d3d9.dll" "${prod}_Version") -and (Marker "$g\$sub2\d3d9.dll" "${prod}_Version") -and (Test-Path "$g\$sub2\$prod.install.txt")) 'two builds: installed in both folders'
+$r = D @('status', '--path', $g); Check ($r.Code -eq 0 -and ([regex]::Matches($r.Out, "${prod}: installed")).Count -eq 2) 'two builds: status lists both installed'
+$r = D @('uninstall', '--path', $g, '--yes'); Check ($r.Code -eq 0 -and (Same $before (Snapshot $g))) 'two builds: uninstall restores both folders'
+$r = D @('install', '--path', "$g\$sub2", '--yes')
+Check ($r.Code -eq 0 -and (Marker "$g\$sub2\d3d9.dll" "${prod}_Version") -and -not (Test-Path "$g\$sub\d3d9.dll")) 'two builds: a RetailExe folder given alone gets the layer alone'
+$r = D @('uninstall', '--path', "$g\$sub2", '--yes'); Check ($r.Code -eq 0 -and (Same $before (Snapshot $g))) 'two builds: and its uninstall restores it'
 
 if (-not (Test-Path $twe)) { Write-Host 'SKIP combined scenarios (TWEngineSetup.exe not built)' }
 else {

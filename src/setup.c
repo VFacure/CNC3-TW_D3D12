@@ -11,6 +11,9 @@
    layer by its marker export wherever it is, removes it and restores Chain=.
    If TWEngine was installed after this layer, TWEngine keeps it as d3d9_chained.dll; uninstall then
    asks to uninstall TWEngine first (TWEngine puts the layer back as d3d9.dll).
+   Every build folder of the game is handled (found through the registry, or under the --path game folder):
+   RetailExe\1.9 and the 2025 update's RetailExe\1.10 (Kane's Wrath: 1.2 and 1.3), each with its own record;
+   one question covers all. --path <a RetailExe\<build> folder> handles that folder only.
    Usage: TWD3D12Setup.exe [status|install|uninstall] [--path <game or RetailExe\1.9 folder>] [--yes] [--dry-run]
    The payload (d3d9.dll, TWD3D12.ini) is appended to this exe by build.ps1. */
 #include <windows.h>
@@ -27,8 +30,9 @@
 
 typedef struct { char name[64]; uint32_t off, size; char sha[65]; } Entry;
 static Entry payload[MAX_FILES]; static unsigned npayload; static uint8_t *self_bytes;
-static WCHAR dir[MAX_PATH];
-static int dry, yes;
+static WCHAR dir[MAX_PATH];                 /* the folder being worked on (one of dirs[]) */
+static WCHAR dirs[4][MAX_PATH]; static unsigned ndirs;
+static int dry, yes, asked;
 
 static void die(const char *msg) { printf("ERROR: %s\nNothing further was changed.\n", msg); exit(2); }
 static void path_of(WCHAR *out, const WCHAR *name) { swprintf(out, MAX_PATH, L"%ls%ls", dir, name); }
@@ -79,24 +83,28 @@ static const Entry *payload_file(const char *name) {
     die("payload is missing a file"); return NULL;
 }
 
-static int try_dir(const WCHAR *in) {
+/* Adds the game folders under `in`: `in` itself when it holds the executable (a RetailExe\<build> folder given
+   with --path), else each of its RetailExe\<build> folders that holds it. */
+static int try_dir(const WCHAR *in, int all_builds) {
     WCHAR base[MAX_PATH], p[MAX_PATH]; size_t n;
     swprintf(base, MAX_PATH, L"%ls", in); n = wcslen(base);
     while (n && (base[n - 1] == L'\\' || base[n - 1] == L'/')) base[--n] = 0;
-    const WCHAR *subs[] = { L"\\", L"\\" TWD_EXE_SUBDIR_W L"\\" };
-    for (unsigned i = 0; i < 2; i++) {
+    const WCHAR *subs[] = { L"\\", L"\\" TWD_EXE_SUBDIR_W L"\\", L"\\" TWD_EXE_SUBDIR2_W L"\\" };
+    unsigned found = 0;
+    for (unsigned i = 0; i < 3 && ndirs < 4; i++) {
+        if (i == 2 && !all_builds) break;
         swprintf(p, MAX_PATH, L"%ls%ls" TWD_EXE_NAME_W, base, subs[i]);
-        if (exists(p)) { swprintf(dir, MAX_PATH, L"%ls%ls", base, subs[i]); return 1; }
+        if (exists(p)) { swprintf(dirs[ndirs++], MAX_PATH, L"%ls%ls", base, subs[i]); found++; if (i == 0) break; }
     }
-    return 0;
+    return found > 0;
 }
 static void find_game(const WCHAR *arg) {
-    if (arg) { if (!try_dir(arg)) die(TWD_EXE_NAME " not found in the given folder or its " TWD_EXE_SUBDIR); return; }
+    if (arg) { if (!try_dir(arg, 1)) die(TWD_EXE_NAME " not found in the given folder or its " TWD_EXE_SUBDIR); return; }
     const WCHAR *keys[] = { L"SOFTWARE\\WOW6432Node\\Electronic Arts\\Electronic Arts\\" TWD_REG_KEY_W,
                             L"SOFTWARE\\Electronic Arts\\Electronic Arts\\" TWD_REG_KEY_W };
     for (unsigned i = 0; i < 2; i++) {
         WCHAR v[MAX_PATH]; DWORD sz = sizeof v;
-        if (RegGetValueW(HKEY_LOCAL_MACHINE, keys[i], L"installpath", RRF_RT_REG_SZ, NULL, v, &sz) == ERROR_SUCCESS && try_dir(v)) return;
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, keys[i], L"installpath", RRF_RT_REG_SZ, NULL, v, &sz) == ERROR_SUCCESS && try_dir(v, 1)) return;
     }
     die(TWD_GAME_NAME " was not found in the registry; pass --path \"<game folder>\"");
 }
@@ -167,7 +175,8 @@ static int status(void) {
     int kind = twe_identify_file(exe, canon, file, NULL), usable = is_x86_exe(exe);
     printf("Game folder: %ls\n" TWD_EXE_NAME ": sha256 %s\n  canonical (LAA cleared) %s -> %s\n", dir, file, canon,
            !usable ? "NOT a 32-bit Windows executable" :
-           kind == TWD_EXE_GAME ? "tested build (" TWD_GAME_TITLE ")" : "a build not tested yet (the layer works with any build)");
+           kind == TWD_EXE_GAME ? "tested build (" TWD_GAME_TITLE ")" : kind == TWD_EXE_UPDATE2025 ? "tested build (" TWD_GAME_TITLE2 ")" :
+           "a build not tested yet (the layer works with any build)");
     WCHAR where[MAX_PATH]; where_is_layer(where);
     printf(TWD_PRODUCT ": %s", read_manifest() ? "installed" : "not installed");
     if (where[0]) printf(" (layer file: %ls)", where);
@@ -183,8 +192,10 @@ static void install(void) {
     if (game_running()) die(TWD_GAME_NAME " is running; close it first");
     WCHAR exe[MAX_PATH]; char canon[65], file[65]; path_of(exe, TWD_EXE_NAME_W);
     if (!is_x86_exe(exe)) die("this " TWD_EXE_NAME " is not a 32-bit Windows executable");
-    if (twe_identify_file(exe, canon, file, NULL) != TWD_EXE_GAME)
-        printf("Note: this " TWD_EXE_NAME " is not one of the builds tested so far (" TWD_GAME_TITLE "). " TWD_PRODUCT
+    printf("Game folder: %ls\n", dir);
+    int kind = twe_identify_file(exe, canon, file, NULL);
+    if (kind != TWD_EXE_GAME && kind != TWD_EXE_UPDATE2025)
+        printf("Note: this " TWD_EXE_NAME " is not one of the builds tested so far (" TWD_GAME_TITLE ", " TWD_GAME_TITLE2 "). " TWD_PRODUCT
                " uses no engine address, so it is installed anyway.\n");
     if (read_manifest()) {
         printf(TWD_PRODUCT " is already installed; it will be removed and installed again.\n");
@@ -211,7 +222,7 @@ static void install(void) {
     if (behind_twengine) printf("  set [D3D9] Chain=%ls in " TWD_ENGINE ".ini (" TWD_ENGINE " loads the layer)\n", CHAINED_NAME);
     printf("  write %ls (the record used by uninstall)\n", MANIFEST);
     if (dry) { printf("Dry run: nothing changed.\n"); return; }
-    if (!ask("Install " TWD_PRODUCT " now?")) { printf("Cancelled.\n"); return; }
+    if (!asked) { if (!ask(ndirs > 1 ? "Install " TWD_PRODUCT " in every folder listed?" : "Install " TWD_PRODUCT " now?")) { printf("Cancelled.\n"); exit(0); } asked = 1; }
     write_file(target, payload_file("d3d9.dll"));
     rec("installed", behind_twengine ? TWD_PRODUCT ".dll" : "d3d9.dll", NULL, payload_file("d3d9.dll")->sha); write_manifest(canon);
     write_file(ini, payload_file(TWD_PRODUCT ".ini"));
@@ -231,7 +242,8 @@ static void uninstall_impl(int verbose) {
         die(TWD_ENGINE " was installed after " TWD_PRODUCT " and now loads it as d3d9_chained.dll.\n"
             "Uninstall " TWD_ENGINE " first (" TWD_ENGINE "Setup.exe uninstall puts the layer back as d3d9.dll), then run this again");
     if (dry) { printf("Dry run: would remove the layer (%ls) and " TWD_PRODUCT ".ini.\n", where[0] ? where : L"not found"); return; }
-    if (verbose && !ask("Uninstall " TWD_PRODUCT " now?")) { printf("Cancelled.\n"); exit(0); }
+    if (verbose && !asked) { if (!ask(ndirs > 1 ? "Uninstall " TWD_PRODUCT " from every folder listed?" : "Uninstall " TWD_PRODUCT " now?")) { printf("Cancelled.\n"); exit(0); } asked = 1; }
+    if (verbose) printf("Game folder: %ls\n", dir);
     WCHAR p[MAX_PATH];
     for (unsigned i = 0; i < nrecs; i++) if (!strcmp(recs[i].kind, "chain")) {
         WCHAR tw[MAX_PATH], cur[MAX_PATH]; path_of(tw, TWD_ENGINE_W L".ini");
@@ -263,13 +275,31 @@ int wmain(int argc, WCHAR **argv) {
     load_payload();
     find_game(path);
     if (!cmd) {
-        status();
+        for (unsigned i = 0; i < ndirs; i++) { wcscpy(dir, dirs[i]); status(); }
         printf("\n[I]nstall, [U]ninstall or [Q]uit? "); fflush(stdout);
         char b[16]; if (!fgets(b, sizeof b, stdin)) return 0;
         cmd = (b[0] == 'i' || b[0] == 'I') ? L"install" : (b[0] == 'u' || b[0] == 'U') ? L"uninstall" : L"quit";
+        asked = 1;                          /* the menu choice is the confirmation */
     }
-    if (!wcscmp(cmd, L"status")) return status() ? 0 : 1;
-    if (!wcscmp(cmd, L"install")) { install(); return 0; }
-    if (!wcscmp(cmd, L"uninstall")) { if (game_running()) die(TWD_GAME_NAME " is running; close it first"); uninstall_impl(1); return 0; }
+    if (!wcscmp(cmd, L"status")) { int ok = 1; for (unsigned i = 0; i < ndirs; i++) { wcscpy(dir, dirs[i]); ok &= status(); } return ok ? 0 : 1; }
+    if (!wcscmp(cmd, L"install")) {
+        if (!dry && !asked && ndirs > 1) {    /* one question for every folder: show them first */
+            printf("Folders:\n"); for (unsigned i = 0; i < ndirs; i++) printf("  %ls\n", dirs[i]);
+            if (!ask("Install " TWD_PRODUCT " in every folder listed?")) { printf("Cancelled.\n"); return 0; }
+            asked = 1;
+        }
+        for (unsigned i = 0; i < ndirs; i++) { wcscpy(dir, dirs[i]); install(); }
+        return 0;
+    }
+    if (!wcscmp(cmd, L"uninstall")) {
+        if (game_running()) die(TWD_GAME_NAME " is running; close it first");
+        if (!dry && !asked && ndirs > 1) {
+            printf("Folders:\n"); for (unsigned i = 0; i < ndirs; i++) printf("  %ls\n", dirs[i]);
+            if (!ask("Uninstall " TWD_PRODUCT " from every folder listed?")) { printf("Cancelled.\n"); return 0; }
+            asked = 1;
+        }
+        for (unsigned i = 0; i < ndirs; i++) { wcscpy(dir, dirs[i]); uninstall_impl(1); }
+        return 0;
+    }
     return 0;
 }
