@@ -19,10 +19,11 @@ REQUIREMENTS
 
 INSTALL
 Close the game. Run TWD3D12Setup.exe and press I (or: TWD3D12Setup.exe install).
-It finds the game through the registry and installs into RetailExe\1.9 (the engine mods use);
-otherwise pass --path "<game folder>". For the base game on the 2025 update, pass
---path "<game folder>\RetailExe\1.10".
-- If no d3d9.dll is in the game's RetailExe\1.9 folder, it installs as d3d9.dll.
+It finds the game through the registry (or pass --path "<game folder>") and installs into every
+build folder there: RetailExe\1.9 (the one mods use) and the 2025 update's RetailExe\1.10. To
+install into one folder only, pass that folder: --path "<game folder>\RetailExe\1.10".
+In each folder:
+- If no d3d9.dll is there, it installs as d3d9.dll.
 - If TWEngine (the engine-improvements package) is installed, it installs as TWD3D12.dll
   and TWEngine loads it. You can install the two packages in either order.
 - If another d3d9.dll (ReShade, DXVK, ...) is there, it refuses and changes nothing.
